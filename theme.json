@@ -1,22 +1,16 @@
 {
   "id": "zolf-mods-grab-to-pan",
   "name": "Zolf Mods Grab To Pan",
-  "description": "Hold a key and drag to pan around webpages",
+  "description": "Hold a key and drag to pan around webpages. Includes verbose diagnostics.",
   "author": "Zolf",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "updatedAt": "2026-12-01",
   "preferences": "preferences.json",
-  "style": {
-    "chrome": "chrome.css"
-  },
+  "style": { "chrome": "chrome.css" },
   "scripts": {
     "grab-pan.uc.js": {
-      "include": [
-        "chrome://browser/content/browser.xhtml"
-      ]
+      "include": ["chrome://browser/content/browser.xhtml"]
     }
   },
-  "fork": [
-    "zen"
-  ]
+  "fork": ["zen"]
 }
