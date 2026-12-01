@@ -33,19 +33,19 @@
     "property": "zolf-grab-to-pan.mouseButton",
     "label": "Mouse button",
     "type": "dropdown",
-    "defaultValue": 0,
+    "defaultValue": "0",
     "options": [
       {
         "label": "Left button",
-        "value": 0
+        "value": "0"
       },
       {
         "label": "Middle button",
-        "value": 1
+        "value": "1"
       },
       {
         "label": "Right button",
-        "value": 2
+        "value": "2"
       }
     ]
   },

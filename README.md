@@ -1,23 +1,16 @@
 # Zolf Mods Grab To Pan
 
-A Sine mod for Zen Browser. Hold a configurable modifier and drag with the configured mouse button to pan/scroll the page.
+Hold the selected activation key and drag with the configured mouse button to pan/scroll the page.
 
-## Settings (Sine panel)
-- Enable/disable
-- Activation key: Alt, Ctrl, Shift, Space
-- Mouse button: left, middle, right
-- Show grab/grabbing cursor
-- Invert horizontal or vertical movement
+## Settings (Sine)
+- Enable/disable the mod
+- Activation key: Alt, Ctrl, Shift or Space
+- Mouse button: left, middle or right
+- Grab cursor on/off
+- Invert horizontal/vertical direction
 - Ignore interactive elements
 
-## Defaults
-- Activation: Alt
-- Mouse: left button
-- Cursor feedback: enabled
-- Ignore interactive elements: enabled
+Requires Zen Browser, Sine, and permission to load unofficial JavaScript mods. Restart Zen after installing/updating.
 
-## Installation
-Install the repository as an unpublished Sine mod. Enable JavaScript for unofficial mods if required by your Sine setup, then restart Zen fully.
-
-## Limitations
-This is an experimental userChrome JavaScript mod. Some special pages, PDF viewer pages, cross-origin embedded frames, and pages that heavily override pointer behavior may not work. The script attaches to tab content documents and their accessible frames.
+## Troubleshooting
+Open Browser Console (`Ctrl+Shift+J`). On startup the script logs `Zolf Mods Grab To Pan Loaded v1.3.0; browser-window keyboard listeners active.`
