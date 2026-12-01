@@ -1,0 +1,14 @@
+{
+  "id": "zen-grab-pan",
+  "name": "Grab to Pan",
+  "description": "Hold a modifier and drag the page to pan around",
+  "author": "ChatGPT",
+  "version": "1.0.0",
+  "updatedAt": "2026-12-01T00:00:00Z",
+  "style": { "chrome": "chrome.css" },
+  "scripts": {
+    "grab-pan.uc.js": { "include": ["chrome://browser/content/browser.xhtml"] }
+  },
+  "fork": ["zen"],
+  "homepage": "https://github.com/"
+}
