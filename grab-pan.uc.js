@@ -1,280 +1,202 @@
 (() => {
   'use strict';
 
-  const MOD_NAME = 'Zolf Mods Grab To Pan';
-  const VERSION = '1.4.0-DIAGNOSTIC';
+  const NAME = 'Zolf Mods Grab To Pan';
+  const VERSION = '1.5.0';
   const PREFIX = 'zolf-grab-to-pan.';
+  const MSG = 'ZolfGrabToPan:Settings';
+  const REPORT = 'ZolfGrabToPan:Report';
   const defaults = {
     enabled: true, modifier: 'Alt', mouseButton: 0, cursor: true,
     invertX: false, invertY: false, ignoreInteractive: true
   };
   const prefs = {};
-  const pressed = new Set();
-  const attachedDocs = new Set();
-  const docStates = new WeakMap();
-  const CURSOR_STYLE_ID = 'zolf-grab-to-pan-cursor-style';
-  let diagnosticEnabled = true;
-  let lastMoveLog = 0;
-  let lastScanLog = 0;
-  let eventCounts = { chromeKeyDown: 0, chromeKeyUp: 0, docKeyDown: 0, docKeyUp: 0, mouseDown: 0, mouseMove: 0, panStarted: 0, panSkipped: 0 };
+  const stats = { reports: 0, contentReady: 0, keyDown: 0, keyUp: 0, mouseDown: 0, panStarted: 0, panSkipped: 0, moves: 0, errors: 0 };
   const startedAt = new Date().toISOString();
+  let frameScriptLoaded = false;
 
-  function log(message, data) {
-    if (!diagnosticEnabled) return;
-    const stamp = new Date().toISOString().slice(11, 23);
-    if (data !== undefined) console.info(`[${MOD_NAME} ${VERSION} ${stamp}] ${message}`, data);
-    else console.info(`[${MOD_NAME} ${VERSION} ${stamp}] ${message}`);
-  }
-  function warn(message, data) {
-    const stamp = new Date().toISOString().slice(11, 23);
-    if (data !== undefined) console.warn(`[${MOD_NAME} ${VERSION} ${stamp}] ${message}`, data);
-    else console.warn(`[${MOD_NAME} ${VERSION} ${stamp}] ${message}`);
-  }
+  const log = (type, data = {}) => console.info(`[${NAME} ${VERSION}] ${type}`, data);
+  const warn = (type, data = {}) => console.warn(`[${NAME} ${VERSION}] ${type}`, data);
+
   function readPref(key) {
-    const name = PREFIX + key;
+    const pref = PREFIX + key;
     const fallback = defaults[key];
-    if (typeof fallback === 'boolean') return Services.prefs.getBoolPref(name, fallback);
-    const value = Services.prefs.getStringPref(name, String(fallback));
+    if (typeof fallback === 'boolean') return Services.prefs.getBoolPref(pref, fallback);
+    const value = Services.prefs.getStringPref(pref, String(fallback));
     return typeof fallback === 'number' ? Number.parseInt(value, 10) : value;
   }
   function loadPrefs() {
     for (const key of Object.keys(defaults)) {
       try { prefs[key] = readPref(key); }
-      catch (error) { prefs[key] = defaults[key]; warn(`Preference read failed: ${key}; using default`, String(error)); }
-    }
-    log('PREFERENCES loaded', { ...prefs, prefBranch: PREFIX });
-  }
-  loadPrefs();
-
-  function modifierPressed() {
-    switch (prefs.modifier) {
-      case 'Ctrl': return pressed.has('Control');
-      case 'Shift': return pressed.has('Shift');
-      case 'Space': return pressed.has('Space');
-      default: return pressed.has('Alt');
+      catch (e) { prefs[key] = defaults[key]; warn('PREFERENCE FALLBACK', { key, error: String(e) }); }
     }
   }
-  function eventModifierPressed(e) {
-    switch (prefs.modifier) {
-      case 'Ctrl': return !!e.ctrlKey || pressed.has('Control');
-      case 'Shift': return !!e.shiftKey || pressed.has('Shift');
-      case 'Space': return pressed.has('Space') || e.code === 'Space';
-      default: return !!e.altKey || pressed.has('Alt');
-    }
-  }
-  function setKey(e, down, source) {
-    const key = e.key;
-    if (['Alt', 'Control', 'Shift'].includes(key)) {
-      if (down) pressed.add(key); else pressed.delete(key);
-    }
-    if (e.code === 'Space' || key === ' ') {
-      if (down) pressed.add('Space'); else pressed.delete('Space');
-    }
-    if (prefs.modifier === key || (prefs.modifier === 'Ctrl' && key === 'Control') || (prefs.modifier === 'Space' && (key === ' ' || e.code === 'Space'))) {
-      log(`${source} ${down ? 'keydown' : 'keyup'} activation-key`, { key, code: e.code, pressed: [...pressed], active: eventModifierPressed(e) });
-    }
-  }
-  function isInteractive(el) {
-    try { return !!el?.closest?.('a,button,input,textarea,select,option,[contenteditable="true"],video,audio,[draggable="true"],summary'); }
-    catch { return false; }
-  }
-  function ensureCursorStyle(doc) {
-    if (!doc?.documentElement) return null;
-    let style = doc.getElementById(CURSOR_STYLE_ID);
-    if (!style) {
-      style = doc.createElement('style'); style.id = CURSOR_STYLE_ID;
-      (doc.head || doc.documentElement).appendChild(style);
-    }
-    return style;
-  }
-  function showCursor(doc, cursor, reason = 'unspecified') {
-    if (!prefs.cursor || !doc?.documentElement) return;
-    const style = ensureCursorStyle(doc);
-    if (style) style.textContent = `html, html * { cursor: ${cursor} !important; }`;
-    log(`CURSOR set to ${cursor}`, { reason, url: safeDocURL(doc) });
-  }
-  function clearCursor(doc, reason = 'unspecified') {
-    const style = doc?.getElementById?.(CURSOR_STYLE_ID);
-    if (style) { style.remove(); log('CURSOR cleared', { reason, url: safeDocURL(doc) }); }
-  }
-  function safeDocURL(doc) { try { return doc.location.href; } catch { return '<unavailable>'; } }
-  function updateAllCursors(reason = 'state-update') {
-    for (const doc of attachedDocs) {
-      if (!prefs.enabled || !prefs.cursor || !modifierPressed()) clearCursor(doc, reason);
-      else showCursor(doc, docStates.has(doc) ? 'grabbing' : 'grab', reason);
-    }
-  }
-  function getScrollTarget(start, doc) {
-    for (let el = start; el && el !== doc.documentElement; el = el.parentElement) {
-      if (el.nodeType !== 1) continue;
-      const cs = doc.defaultView.getComputedStyle(el);
-      const canY = /^(auto|scroll|overlay)$/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1;
-      const canX = /^(auto|scroll|overlay)$/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1;
-      if (canX || canY) return el;
-    }
-    return doc.defaultView;
-  }
-  function targetDescription(target) {
-    if (target === target?.window) return { type: 'window', scrollX: target.scrollX, scrollY: target.scrollY };
-    return { type: 'element', tag: target?.tagName, id: target?.id, className: String(target?.className || '').slice(0, 120), scrollWidth: target?.scrollWidth, clientWidth: target?.clientWidth, scrollHeight: target?.scrollHeight, clientHeight: target?.clientHeight };
-  }
-  function getScroll(target) {
-    return target === target.window ? { x: target.scrollX, y: target.scrollY } : { x: target.scrollLeft, y: target.scrollTop };
-  }
-  function setScroll(target, x, y) {
-    if (target === target.window) target.scrollTo(x, y);
-    else { target.scrollLeft = x; target.scrollTop = y; }
-  }
-  function finishPan(doc, reason = 'finish') {
-    const state = docStates.get(doc);
-    if (!state) return;
-    doc.removeEventListener('mousemove', state.move, true);
-    doc.removeEventListener('mouseup', state.up, true);
-    doc.removeEventListener('mouseleave', state.leave, true);
-    doc.documentElement.style.removeProperty('user-select');
-    if (state.oldSelect) doc.documentElement.style.setProperty('user-select', state.oldSelect, state.oldSelectPriority);
-    docStates.delete(doc);
-    log('PAN finished', { reason, url: safeDocURL(doc), moves: state.moves, target: targetDescription(state.target) });
-    if (prefs.enabled && prefs.cursor && modifierPressed()) showCursor(doc, 'grab', 'pan-finished');
-    else clearCursor(doc, 'pan-finished');
-  }
-  function beginPan(e, doc) {
-    const details = { button: e.button, configuredButton: prefs.mouseButton, key: prefs.modifier, eventAlt: e.altKey, eventCtrl: e.ctrlKey, eventShift: e.shiftKey, pressed: [...pressed], modifierActive: eventModifierPressed(e), target: e.target?.tagName, url: safeDocURL(doc) };
-    eventCounts.mouseDown++;
-    log('MOUSEDOWN received in content document', details);
-    let skip = '';
-    if (!prefs.enabled) skip = 'mod disabled';
-    else if (!eventModifierPressed(e)) skip = 'activation key not detected';
-    else if (e.button !== prefs.mouseButton) skip = 'mouse button does not match';
-    else if (docStates.has(doc)) skip = 'pan already active';
-    else if (prefs.ignoreInteractive && isInteractive(e.target)) skip = 'interactive element ignored';
-    if (skip) { eventCounts.panSkipped++; log('PAN not started', { reason: skip, ...details }); return; }
-    const target = getScrollTarget(e.target, doc);
-    const origin = getScroll(target);
-    const startX = e.clientX, startY = e.clientY;
-    const root = doc.documentElement;
-    const oldSelect = root.style.getPropertyValue('user-select');
-    const oldSelectPriority = root.style.getPropertyPriority('user-select');
-    e.preventDefault(); e.stopPropagation();
-    root.style.setProperty('user-select', 'none', 'important');
-    showCursor(doc, 'grabbing', 'pan-start');
-    const state = { target, origin, startX, startY, oldSelect, oldSelectPriority, moves: 0, move: null, up: null, leave: null };
-    state.move = ev => {
-      if (!prefs.enabled || !modifierPressed()) return finishPan(doc, 'modifier-not-held-during-move');
-      state.moves++; eventCounts.mouseMove++;
-      const dx = (ev.clientX - startX) * (prefs.invertX ? -1 : 1);
-      const dy = (ev.clientY - startY) * (prefs.invertY ? -1 : 1);
-      setScroll(target, origin.x - dx, origin.y - dy);
-      if (Date.now() - lastMoveLog > 300) {
-        lastMoveLog = Date.now(); log('PAN mousemove', { dx, dy, scroll: getScroll(target), target: targetDescription(target) });
-      }
-      ev.preventDefault();
-    };
-    state.up = ev => { if (ev.button === prefs.mouseButton) finishPan(doc, 'mouse-up'); };
-    state.leave = ev => { if (!ev.relatedTarget) finishPan(doc, 'document-leave'); };
-    docStates.set(doc, state);
-    doc.addEventListener('mousemove', state.move, true);
-    doc.addEventListener('mouseup', state.up, true);
-    doc.addEventListener('mouseleave', state.leave, true);
-    eventCounts.panStarted++;
-    log('PAN STARTED', { origin, startX, startY, target: targetDescription(target), url: safeDocURL(doc) });
-  }
-  function attach(doc, reason = 'scan') {
-    if (!doc) { log('ATTACH skipped: document is null', { reason }); return; }
-    if (attachedDocs.has(doc)) return;
-    if (!doc.documentElement) { log('ATTACH deferred: documentElement missing', { reason, url: safeDocURL(doc) }); return; }
-    attachedDocs.add(doc);
-    log('ATTACHED content document', { reason, url: safeDocURL(doc), readyState: doc.readyState, title: doc.title, hasDefaultView: !!doc.defaultView });
-    doc.addEventListener('keydown', e => { eventCounts.docKeyDown++; setKey(e, true, 'DOC'); updateAllCursors('doc-keydown'); }, true);
-    doc.addEventListener('keyup', e => { eventCounts.docKeyUp++; setKey(e, false, 'DOC'); updateAllCursors('doc-keyup'); if (!modifierPressed()) finishPan(doc, 'doc-keyup'); }, true);
-    doc.addEventListener('mousemove', e => {
-      if (!prefs.enabled || !prefs.cursor) return;
-      if (eventModifierPressed(e)) showCursor(doc, docStates.has(doc) ? 'grabbing' : 'grab', 'doc-mousemove');
-      else if (!docStates.has(doc)) clearCursor(doc, 'doc-mousemove-no-modifier');
-    }, true);
-    doc.addEventListener('mousedown', e => beginPan(e, doc), true);
-    doc.addEventListener('blur', () => finishPan(doc, 'doc-blur'), true);
-  }
-  function scanBrowser(browser, reason = 'scan') {
-    const info = { reason, isRemoteBrowser: browser?.isRemoteBrowser, remoteType: browser?.remoteType, currentURI: String(browser?.currentURI?.spec || '') };
+  function sendSettings() {
     try {
-      const doc = browser.contentDocument;
-      info.contentDocumentAvailable = !!doc;
-      if (!doc) { log('SCAN: browser.contentDocument is null', info); return; }
-      attach(doc, reason);
-      const frames = doc.querySelectorAll('iframe,frame');
-      info.frameCount = frames.length;
-      for (const frame of frames) {
-        try { attach(frame.contentDocument, 'frame-' + reason); }
-        catch (error) { warn('SCAN frame access failed', { ...info, error: String(error) }); }
+      Services.mm.broadcastAsyncMessage(MSG, { ...prefs });
+      log('SETTINGS BROADCAST', { ...prefs });
+    } catch (e) { warn('SETTINGS BROADCAST FAILED', { error: String(e) }); }
+  }
+
+  // This script runs in the content process, next to each webpage document.
+  // It intentionally avoids browser.contentDocument, which is null for remote tabs.
+  const FRAME_SCRIPT = String.raw`(() => {
+    'use strict';
+    const MSG = 'ZolfGrabToPan:Settings';
+    const REPORT = 'ZolfGrabToPan:Report';
+    const STYLE_ID = 'zolf-grab-to-pan-frame-style';
+    let cfg = { enabled: true, modifier: 'Alt', mouseButton: 0, cursor: true, invertX: false, invertY: false, ignoreInteractive: true };
+    let keyHeld = false;
+    let pan = null;
+    let reportMoves = 0;
+    const send = (type, data = {}) => { try { sendAsyncMessage(REPORT, { type, data, href: (() => { try { return content.location.href; } catch (_) { return ''; } })() }); } catch (_) {} };
+    const win = content;
+    const doc = win.document;
+    const keyMatches = e => {
+      if (cfg.modifier === 'Ctrl') return e.key === 'Control' || e.ctrlKey;
+      if (cfg.modifier === 'Shift') return e.key === 'Shift' || e.shiftKey;
+      if (cfg.modifier === 'Space') return e.code === 'Space' || e.key === ' ';
+      return e.key === 'Alt' || e.altKey;
+    };
+    function cursor(value) {
+      if (!cfg.cursor || !doc.documentElement) return;
+      let style = doc.getElementById(STYLE_ID);
+      if (!style) { style = doc.createElement('style'); style.id = STYLE_ID; (doc.head || doc.documentElement).appendChild(style); }
+      style.textContent = 'html, html * { cursor: ' + value + ' !important; }';
+    }
+    function clearCursor() { doc.getElementById(STYLE_ID)?.remove(); }
+    function interactive(el) {
+      try { return !!el.closest('a,button,input,textarea,select,option,video,audio,[contenteditable="true"],[draggable="true"],summary,[role="button"]'); }
+      catch (_) { return false; }
+    }
+    function scrollTarget(el) {
+      for (let node = el; node && node !== doc.documentElement; node = node.parentElement) {
+        const cs = win.getComputedStyle(node);
+        const x = /(auto|scroll|overlay)/.test(cs.overflowX) && node.scrollWidth > node.clientWidth + 1;
+        const y = /(auto|scroll|overlay)/.test(cs.overflowY) && node.scrollHeight > node.clientHeight + 1;
+        if (x || y) return node;
       }
-      log('SCAN complete', info);
-    } catch (error) { warn('SCAN browser access failed', { ...info, error: String(error) }); }
+      return win;
+    }
+    function coords(target) { return target === win ? { x: win.scrollX, y: win.scrollY } : { x: target.scrollLeft, y: target.scrollTop }; }
+    function setCoords(target, x, y) { if (target === win) win.scrollTo(x, y); else { target.scrollLeft = x; target.scrollTop = y; } }
+    function finish(reason) {
+      if (!pan) return;
+      doc.removeEventListener('mousemove', onMove, true);
+      doc.removeEventListener('mouseup', onUp, true);
+      doc.removeEventListener('mouseleave', onLeave, true);
+      doc.documentElement?.style.removeProperty('user-select');
+      const old = pan; pan = null;
+      send('PAN_END', { reason, moves: old.moves, final: coords(old.target) });
+      if (cfg.enabled && keyHeld) cursor('grab'); else clearCursor();
+    }
+    function onMove(e) {
+      if (!pan) return;
+      if (!keyHeld) { finish('activation-key-released'); return; }
+      const dx = (e.clientX - pan.x) * (cfg.invertX ? -1 : 1);
+      const dy = (e.clientY - pan.y) * (cfg.invertY ? -1 : 1);
+      setCoords(pan.target, pan.origin.x - dx, pan.origin.y - dy);
+      pan.moves++; reportMoves++;
+      if (reportMoves % 20 === 1) send('PAN_MOVE', { dx, dy, scroll: coords(pan.target), moveCount: pan.moves });
+      e.preventDefault(); e.stopPropagation();
+    }
+    function onUp(e) { if (pan && e.button === cfg.mouseButton) finish('mouse-up'); }
+    function onLeave(e) { if (pan && !e.relatedTarget) finish('document-leave'); }
+    function onDown(e) {
+      if (!cfg.enabled || !keyHeld || e.button !== cfg.mouseButton || pan) return;
+      const info = { button: e.button, configuredButton: cfg.mouseButton, target: e.target?.localName, keyHeld, url: win.location.href };
+      send('MOUSEDOWN_MATCH', info);
+      if (cfg.ignoreInteractive && interactive(e.target)) { send('PAN_SKIPPED', { reason: 'interactive-target', ...info }); return; }
+      const target = scrollTarget(e.target);
+      const origin = coords(target);
+      const root = doc.documentElement;
+      pan = { target, origin, x: e.clientX, y: e.clientY, moves: 0 };
+      e.preventDefault(); e.stopPropagation();
+      root.style.setProperty('user-select', 'none', 'important');
+      cursor('grabbing');
+      doc.addEventListener('mousemove', onMove, true);
+      doc.addEventListener('mouseup', onUp, true);
+      doc.addEventListener('mouseleave', onLeave, true);
+      send('PAN_START', { origin, scrollTarget: target === win ? 'window' : (target.localName + (target.id ? '#' + target.id : '')), x: e.clientX, y: e.clientY, ...info });
+    }
+    function onKeyDown(e) {
+      if (!cfg.enabled || !keyMatches(e)) return;
+      keyHeld = true;
+      if (!pan) cursor('grab');
+      send('KEY_DOWN', { key: e.key, code: e.code, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
+    }
+    function onKeyUp(e) {
+      if (!keyMatches(e) && !(cfg.modifier === 'Ctrl' && e.key === 'Control') && !(cfg.modifier === 'Shift' && e.key === 'Shift') && !(cfg.modifier === 'Alt' && e.key === 'Alt') && !(cfg.modifier === 'Space' && e.code === 'Space')) return;
+      keyHeld = false;
+      finish('activation-key-up');
+      clearCursor();
+      send('KEY_UP', { key: e.key, code: e.code });
+    }
+    addMessageListener(MSG, message => {
+      cfg = { ...cfg, ...message.data };
+      if (!cfg.enabled) { keyHeld = false; finish('disabled'); clearCursor(); }
+      send('FRAME_SETTINGS', { ...cfg });
+    });
+    win.addEventListener('keydown', onKeyDown, true);
+    win.addEventListener('keyup', onKeyUp, true);
+    win.addEventListener('blur', () => { keyHeld = false; finish('window-blur'); clearCursor(); }, true);
+    doc.addEventListener('mousedown', onDown, true);
+    doc.addEventListener('visibilitychange', () => { if (doc.hidden) { keyHeld = false; finish('document-hidden'); clearCursor(); } }, true);
+    send('FRAME_ATTACHED', { readyState: doc.readyState, title: doc.title, hasRoot: !!doc.documentElement });
+  })();`;
+
+  function onReport(message) {
+    const { type, data, href } = message.data || {};
+    stats.reports++;
+    if (type === 'FRAME_ATTACHED') stats.contentReady++;
+    if (type === 'KEY_DOWN') stats.keyDown++;
+    if (type === 'KEY_UP') stats.keyUp++;
+    if (type === 'MOUSEDOWN_MATCH') stats.mouseDown++;
+    if (type === 'PAN_START') stats.panStarted++;
+    if (type === 'PAN_SKIPPED') stats.panSkipped++;
+    if (type === 'PAN_MOVE') stats.moves++;
+    if (type === 'FRAME_ERROR') stats.errors++;
+    log('CONTENT ' + type, { ...data, href });
   }
-  function scanAll(reason = 'periodic') {
-    if (!gBrowser) { warn('gBrowser unavailable'); return; }
-    const now = Date.now();
-    if (now - lastScanLog > 5000) { lastScanLog = now; log('SCAN all browsers', { count: gBrowser.browsers.length, attachedDocuments: attachedDocs.size, reason }); }
-    for (const browser of gBrowser.browsers) scanBrowser(browser, reason);
-  }
 
-  window.addEventListener('keydown', e => {
-    eventCounts.chromeKeyDown++; setKey(e, true, 'CHROME');
-    log('CHROME keydown', { key: e.key, code: e.code, altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, active: eventModifierPressed(e), target: e.target?.localName || e.target?.nodeName });
-    updateAllCursors('chrome-keydown');
-  }, true);
-  window.addEventListener('keyup', e => {
-    eventCounts.chromeKeyUp++; setKey(e, false, 'CHROME');
-    log('CHROME keyup', { key: e.key, code: e.code, active: modifierPressed(), pressed: [...pressed] });
-    updateAllCursors('chrome-keyup');
-    if (!modifierPressed()) for (const doc of attachedDocs) finishPan(doc, 'chrome-keyup');
-  }, true);
-  window.addEventListener('mousedown', e => log('CHROME mousedown', { button: e.button, target: e.target?.localName || e.target?.nodeName, altKey: e.altKey, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey }), true);
-  window.addEventListener('blur', () => {
-    log('CHROME window blur; clearing pressed keys'); pressed.clear();
-    for (const doc of attachedDocs) finishPan(doc, 'chrome-window-blur'); updateAllCursors('chrome-blur');
-  }, true);
+  try {
+    loadPrefs();
+    Services.mm.addMessageListener(REPORT, onReport);
+    const frameURL = 'data:application/javascript;charset=UTF-8,' + encodeURIComponent(FRAME_SCRIPT);
+    Services.mm.loadFrameScript(frameURL, true);
+    frameScriptLoaded = true;
+    log('FRAME SCRIPT LOADED', { process: Services.appinfo.processType, remoteTabsSupported: true });
+    sendSettings();
+  } catch (e) { warn('FRAME SCRIPT INITIALIZATION FAILED', { error: String(e), stack: e.stack }); }
 
-  const onLoad = e => { if (e.target?.contentDocument) scanBrowser(e.target, 'browser-load'); };
-  gBrowser.addEventListener('load', onLoad, true);
-  gBrowser.addEventListener('TabSelect', () => scanAll('tab-select'));
-  scanAll('initial');
-  const interval = setInterval(() => scanAll('interval'), 1500);
-
-  const prefObserver = {
+  const observer = {
     observe(_subject, _topic, prefName) {
       const key = prefName.slice(PREFIX.length);
       if (!(key in defaults)) return;
-      try { prefs[key] = readPref(key); log('PREFERENCE CHANGED', { key, value: prefs[key] }); }
-      catch (error) { warn(`Preference update failed: ${key}`, String(error)); prefs[key] = defaults[key]; }
-      if (!prefs.enabled || key === 'modifier' || key === 'mouseButton') for (const doc of attachedDocs) finishPan(doc, 'preference-change');
-      updateAllCursors('preference-change');
+      try { prefs[key] = readPref(key); } catch (e) { prefs[key] = defaults[key]; warn('PREFERENCE READ FAILED', { key, error: String(e) }); }
+      log('PREFERENCE CHANGED', { key, value: prefs[key] });
+      sendSettings();
     }
   };
-  try { Services.prefs.addObserver(PREFIX, prefObserver); log('Preference observer registered', PREFIX); }
-  catch (error) { warn('Could not register preference observer', String(error)); }
+  try { Services.prefs.addObserver(PREFIX, observer); } catch (e) { warn('PREFERENCE OBSERVER FAILED', { error: String(e) }); }
 
-  const debugAPI = {
-    status() {
-      const result = { name: MOD_NAME, version: VERSION, startedAt, process: Services.appinfo.processType, prefs: { ...prefs }, pressed: [...pressed], modifierActive: modifierPressed(), attachedDocuments: attachedDocs.size, activePanCount: [...attachedDocs].filter(d => docStates.has(d)).length, eventCounts: { ...eventCounts }, browsers: [] };
-      try { result.browsers = gBrowser.browsers.map((b, i) => ({ index: i, isRemoteBrowser: b.isRemoteBrowser, remoteType: b.remoteType, currentURI: String(b.currentURI?.spec || ''), contentDocumentAvailable: !!b.contentDocument })); } catch (e) { result.browserInspectionError = String(e); }
-      console.info(`[${MOD_NAME}] DEBUG STATUS`, result); return result;
-    },
-    dump() { this.status(); log('DEBUG: full document list', [...attachedDocs].map((d, i) => ({ index: i, url: safeDocURL(d), readyState: d.readyState, activePan: docStates.has(d) }))); },
-    enable() { diagnosticEnabled = true; log('Diagnostics enabled'); },
-    disable() { log('Diagnostics disabled'); diagnosticEnabled = false; },
-    resetCounts() { for (const key of Object.keys(eventCounts)) eventCounts[key] = 0; log('Event counters reset'); },
-    rescan() { scanAll('manual-debug-rescan'); return this.status(); }
+  window.addEventListener('keydown', e => {
+    if (['Alt', 'Control', 'Shift', ' '].includes(e.key)) {
+      try { Services.mm.broadcastAsyncMessage('ZolfGrabToPan:ChromeKey', { type: 'down', key: e.key, code: e.code }); } catch (_) {}
+    }
+  }, true);
+  window.addEventListener('keyup', e => {
+    if (['Alt', 'Control', 'Shift', ' '].includes(e.key)) {
+      try { Services.mm.broadcastAsyncMessage('ZolfGrabToPan:ChromeKey', { type: 'up', key: e.key, code: e.code }); } catch (_) {}
+    }
+  }, true);
+
+  window.ZolfGrabToPanDebug = {
+    status() { return { name: NAME, version: VERSION, startedAt, frameScriptLoaded, prefs: { ...prefs }, stats: { ...stats }, processType: Services.appinfo.processType }; },
+    reset() { for (const key of Object.keys(stats)) stats[key] = 0; log('COUNTERS RESET'); },
+    testBroadcast() { sendSettings(); return 'Settings broadcast sent'; },
+    disable() { prefs.enabled = false; sendSettings(); return 'Disabled until restart or preference re-enabled'; },
+    enable() { prefs.enabled = true; sendSettings(); return 'Enabled until restart or preference disabled'; }
   };
-  window.ZolfGrabToPanDebug = debugAPI;
-  window.addEventListener('unload', () => {
-    clearInterval(interval);
-    try { Services.prefs.removeObserver(PREFIX, prefObserver); } catch {}
-    for (const doc of attachedDocs) { finishPan(doc, 'unload'); clearCursor(doc, 'unload'); }
-    gBrowser.removeEventListener('load', onLoad, true);
-    try { gBrowser.removeEventListener('TabSelect', scanAll); } catch {}
-    try { delete window.ZolfGrabToPanDebug; } catch {}
-  }, { once: true });
-
-  log('LOADED. Diagnostics are ON. Run ZolfGrabToPanDebug.status() in Browser Console.', { processType: Services.appinfo.processType, prefs: { ...prefs }, userAgent: Services.appinfo.platformVersion });
+  log('INITIALIZED', { version: VERSION, frameScriptLoaded, prefs: { ...prefs } });
 })();
