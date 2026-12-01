@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const PREF = 'sine.grabpan.';
+  const PREF = 'zen-grab-pan.';
   const defaults = {
     enabled: true,
     modifier: 'Alt',       // Alt | Ctrl | Shift | Space
@@ -24,8 +24,26 @@
   };
   Object.keys(defaults).forEach(k => prefs[k] = read(k, defaults[k]));
 
+  // Sine exposes these preferences in this mod's settings panel. Observe changes
+  // so configuration updates take effect immediately without editing about:config.
+  const prefObserver = {
+    observe(_subject, _topic, prefName) {
+      const key = prefName.slice(PREF.length);
+      if (Object.prototype.hasOwnProperty.call(defaults, key)) {
+        prefs[key] = read(key, defaults[key]);
+        for (const doc of attachedDocs) {
+          const state = states.get(doc);
+          if (state?.finish && (!prefs.enabled || key === 'modifier' || key === 'mouseButton')) state.finish();
+          if (!prefs.enabled || !prefs.cursor) restoreCursor(doc);
+        }
+      }
+    }
+  };
+  try { prefSvc.addObserver(PREF, prefObserver); } catch {}
+
   const states = new WeakMap();
   const attached = new WeakSet();
+  const attachedDocs = new Set();
   const cursorOriginals = new WeakMap();
   const keyHeld = new Set();
   const modifierDown = () => {
@@ -71,7 +89,7 @@
     doc.documentElement.style.setProperty('cursor', value, 'important');
   }
   function restoreCursor(doc) {
-    if (!prefs.cursor || !doc?.documentElement) return;
+    if (!doc?.documentElement) return;
     const old = cursorOriginals.get(doc);
     if (old?.value) doc.documentElement.style.setProperty('cursor', old.value, old.priority);
     else doc.documentElement.style.removeProperty('cursor');
@@ -113,6 +131,7 @@
       else root.style.removeProperty('user-select');
       states.delete(doc);
     };
+    state.finish = finish;
     const onUp = ev => { if (ev.button === prefs.mouseButton) finish(); };
     const onLeave = ev => { if (!ev.relatedTarget) finish(); };
     doc.addEventListener('mousemove', onMove, true);
@@ -123,6 +142,7 @@
   function attach(doc) {
     if (!doc || attached.has(doc) || !doc.documentElement) return;
     attached.add(doc);
+    attachedDocs.add(doc);
     doc.addEventListener('mousedown', e => onMouseDown(e, doc), true);
     doc.addEventListener('keydown', e => { keyHeld.add(e.key); if (modifierDown() && prefs.cursor && !states.has(doc)) setCursor(doc, 'grab'); }, true);
     doc.addEventListener('keyup', e => { keyHeld.delete(e.key); if (!modifierDown() && !states.has(doc)) restoreCursor(doc); }, true);
@@ -160,9 +180,16 @@
   const timer = setInterval(scanAll, 1200);
   window.addEventListener('unload', () => {
     clearInterval(timer);
+    try { prefSvc.removeObserver(PREF, prefObserver); } catch {}
+    for (const doc of attachedDocs) {
+      const state = states.get(doc);
+      if (state?.finish) state.finish();
+      restoreCursor(doc);
+    }
+    attachedDocs.clear();
     gBrowser.removeEventListener('load', onTabLoad, true);
     gBrowser.removeEventListener('TabSelect', scanAll);
   }, { once: true });
 
-  console.info('[Grab to Pan] Loaded. Defaults: Alt + left mouse drag. Preferences: about:config, sine.grabpan.*');
+  console.info('[Grab to Pan] Loaded. Configure it in Sine Mods → Grab to Pan settings.');
 })();
