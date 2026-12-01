@@ -1,53 +1,74 @@
 [
   {
-    "property": "zen-grab-pan.enabled",
-    "label": "Enable Grab to Pan",
+    "property": "zolf-grab-to-pan.enabled",
+    "label": "Enable Grab To Pan",
     "type": "checkbox",
     "defaultValue": true
   },
   {
-    "property": "zen-grab-pan.modifier",
+    "property": "zolf-grab-to-pan.modifier",
     "label": "Activation key",
     "type": "dropdown",
     "defaultValue": "Alt",
     "options": [
-      { "label": "Alt", "value": "Alt" },
-      { "label": "Ctrl", "value": "Ctrl" },
-      { "label": "Shift", "value": "Shift" },
-      { "label": "Space", "value": "Space" }
+      {
+        "label": "Alt",
+        "value": "Alt"
+      },
+      {
+        "label": "Ctrl",
+        "value": "Ctrl"
+      },
+      {
+        "label": "Shift",
+        "value": "Shift"
+      },
+      {
+        "label": "Space",
+        "value": "Space"
+      }
     ]
   },
   {
-    "property": "zen-grab-pan.mouseButton",
+    "property": "zolf-grab-to-pan.mouseButton",
     "label": "Mouse button",
     "type": "dropdown",
     "defaultValue": 0,
     "options": [
-      { "label": "Left button", "value": 0 },
-      { "label": "Middle button", "value": 1 },
-      { "label": "Right button", "value": 2 }
+      {
+        "label": "Left button",
+        "value": 0
+      },
+      {
+        "label": "Middle button",
+        "value": 1
+      },
+      {
+        "label": "Right button",
+        "value": 2
+      }
     ]
   },
   {
-    "property": "zen-grab-pan.cursor",
+    "property": "zolf-grab-to-pan.cursor",
     "label": "Show grab cursor",
     "type": "checkbox",
     "defaultValue": true
   },
   {
-    "property": "zen-grab-pan.invertX",
+    "property": "zolf-grab-to-pan.invertX",
     "label": "Invert horizontal movement",
     "type": "checkbox",
     "defaultValue": false
   },
   {
-    "property": "zen-grab-pan.invertY",
+    "property": "zolf-grab-to-pan.invertY",
     "label": "Invert vertical movement",
     "type": "checkbox",
     "defaultValue": false
   },
   {
-    "property": "zen-grab-pan.ignoreInteractive",
+    "property": "zolf-grab-to-pan.ignoreInteractive",
     "label": "Ignore interactive elements",
     "type": "checkbox",
     "defaultValue": true

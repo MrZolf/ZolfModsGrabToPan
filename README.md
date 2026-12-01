@@ -1,38 +1,23 @@
-# Grab to Pan - Sine mod for Zen
+# Zolf Mods Grab To Pan
 
-Hold a configurable modifier key and drag with a mouse button to pan/scroll the page.
+A Sine mod for Zen Browser. Hold a configurable modifier and drag with the configured mouse button to pan/scroll the page.
 
-## Settings
-
-All settings are exposed in Sine's mod settings panel. No manual `about:config` setup is required.
-
-- Enable Grab to Pan: on/off
+## Settings (Sine panel)
+- Enable/disable
 - Activation key: Alt, Ctrl, Shift, Space
 - Mouse button: left, middle, right
-- Show grab cursor
-- Invert horizontal movement
-- Invert vertical movement
+- Show grab/grabbing cursor
+- Invert horizontal or vertical movement
 - Ignore interactive elements
 
-Settings are stored as the mod's preferences and read by the script. Changes are observed live where possible.
-
 ## Defaults
-
-- Activation key: Alt
-- Mouse button: Left
+- Activation: Alt
+- Mouse: left button
 - Cursor feedback: enabled
 - Ignore interactive elements: enabled
 
-## Install
+## Installation
+Install the repository as an unpublished Sine mod. Enable JavaScript for unofficial mods if required by your Sine setup, then restart Zen fully.
 
-1. Install Sine in Zen Browser.
-2. In Sine settings, enable JavaScript mods from unofficial sources if installing from a non-store repo.
-3. Install this repository through Sine.
-4. Restart Zen.
-
-## Notes / limitations
-
-- Experimental JS mod. Browser chrome, PDFs, and some special pages may not be handled.
-- It targets a scrollable ancestor beneath the cursor. If no scrollable ancestor is found, it falls back to page scrolling.
-- Some sites intercept mouse events; nested or cross-origin frames may not work consistently.
-- JavaScript Sine mods have privileged browser access. Review the script before installing.
+## Limitations
+This is an experimental userChrome JavaScript mod. Some special pages, PDF viewer pages, cross-origin embedded frames, and pages that heavily override pointer behavior may not work. The script attaches to tab content documents and their accessible frames.
