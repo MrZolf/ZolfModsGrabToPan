@@ -3,8 +3,8 @@
   "name": "Zolf Mods Grab To Pan",
   "description": "Hold a configurable key and drag to pan webpages using Firefox's remote frame script.",
   "author": "Zolf",
-  "version": "1.5.0",
-  "updatedAt": "2026-12-01",
+  "version": "1.6.0",
+  "updatedAt": "2026-12-03",
   "preferences": "preferences.json",
   "style": { "chrome": "chrome.css" },
   "scripts": {
